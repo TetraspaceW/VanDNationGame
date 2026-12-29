@@ -1,70 +1,40 @@
-using System.Collections.Generic;
 using System;
+using System.Collections.Generic;
 using Godot;
 
 public partial class MapTileset
 {
-	public TileSet tileset;
-	public TileSet buildingTileset;
-	public MapTileset()
+	public TileSet Tileset { get; } = new() { TileSize = new Vector2I(64, 64) };
+	private readonly Dictionary<string, int> sources = new(StringComparer.OrdinalIgnoreCase);
+
+	public MapTileset(string folder)
 	{
-		tileset = GetTilesetWithImages("/tiles");
-		buildingTileset = GetTilesetWithImages("/buildings");
+		LoadImages("res://assets/" + folder + "/", "");
 	}
 
-	static TileSet GetTilesetWithImages(string folder)
+	public int GetSourceId(string image) => sources[image];
+
+	private void LoadImages(string root, string folder)
 	{
-		var images = GetFilesInFolder(folder);
-		var newTileset = new TileSet();
-		foreach (var image in images)
+		// ResourceLoader keeps the original paths even when PNGs are remapped in an export.
+		foreach (string file in ResourceLoader.ListDirectory(root + folder))
 		{
-			var s = new TileSetAtlasSource
+			string path = folder + file;
+			if (file.EndsWith('/'))
 			{
-				Texture = GD.Load<Texture2D>("res://assets/" + image + ".png"),
-				TextureRegionSize = new Vector2I(64, 64)
-			};
-			s.CreateTile(Vector2I.Zero, new Vector2I(1, 1));
-			s.ResourceName = image.ToLower();
-			_ = newTileset.AddSource(s, -1);
-			//var id = newTileset.GetLastUnusedTileId();
-			//newTileset.CreateTile(id);
-			//newTileset.TileSetName(id, image.ToLower());
-			//newTileset.TileSetTexture(id, GD.Load<Texture2D>("res://assets/" + image + ".png"));
-			//newTileset.TileSetRegion(id, new Rect2(0, 0, 64, 64));
-		}
-		newTileset.TileSize = new Vector2I(64, 64);
-
-		return newTileset;
-	}
-
-	static List<String> GetFilesInFolder(string folder)
-	{
-		string extension = ".png";
-
-		List<String> filesInFolder = [];
-		var dir = DirAccess.Open("res://assets" + folder);
-		_ = dir.ListDirBegin();
-		while (true)
-		{
-			var open = dir.GetNext();
-
-
-			if (open == "")
-			{
-				break;
+				LoadImages(root, path);
 			}
-			else if (dir.CurrentIsDir())
+			else if (file.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
 			{
-				var subdir = open;
-				filesInFolder.AddRange(GetFilesInFolder(folder + '/' + subdir));
-			}
-			else if (open.EndsWith(extension))
-			{
-				var file = open.GetFile();
-				filesInFolder.Add((folder + "/").TrimStart('/') + file.Left(file.Length - extension.Length));
+				var source = new TileSetAtlasSource
+				{
+					Texture = GD.Load<Texture2D>(root + path),
+					TextureRegionSize = Tileset.TileSize,
+					ResourceName = path[..^4]
+				};
+				source.CreateTile(Vector2I.Zero);
+				sources.Add(source.ResourceName, Tileset.AddSource(source));
 			}
 		}
-		return filesInFolder;
 	}
-
 }

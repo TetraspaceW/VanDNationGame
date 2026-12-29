@@ -229,10 +229,11 @@ class SolarSystemGenerator : CelestialGenerator
                 Terrain.TerrainType.InnerSolarSystem => Terrain.TerrainType.AsteroidBeltBodies,
                 _ => Terrain.TerrainType.AsteroidBeltBodies,
             };
+            // Distinct orbits can round to the same map radius.
             TerrainGenRule.AddCircle(parent, Tiles,
             rules: [
                 new TerrainRule(terrainType)
-            ], center, distance, false);
+            ], center, distance, false, preserveZoomable: true);
         }
         else
         {
@@ -269,7 +270,7 @@ class SolarSystemGenerator : CelestialGenerator
             mask: [
                 Terrain.TerrainType.InnerSystemBody, Terrain.TerrainType.OuterSystemBody, Terrain.TerrainType.FarfarfarSystemBody, Terrain.TerrainType.FarfarSystemBody, Terrain.TerrainType.FarSystemBody,
                 Terrain.TerrainType.Star, Terrain.TerrainType.InnerSolarSystem, Terrain.TerrainType.OuterSolarSystem, Terrain.TerrainType.ScatteredDisk, Terrain.TerrainType.HillsCloud,
-                Terrain.TerrainType.StellarTerrain
+                Terrain.TerrainType.StellarTerrain, Terrain.TerrainType.WhiteDwarfTerrain, Terrain.TerrainType.NeutronStarTerrain
             ]);
         }
     }
@@ -382,7 +383,7 @@ class SolarSystemGenerator : CelestialGenerator
                 return gasRemains;
             });
 
-            if (gasesPresent.Count >= 0)
+            if (gasesPresent.Count > 0)
             {
                 pressure = mass * RND.d(10);
                 switch (RND.d(10) + (gasesRemoved > 0 ? -1 : 0))
@@ -431,7 +432,7 @@ class SolarSystemGenerator : CelestialGenerator
                 G.CH4 => C + H * 4,
                 G.NH3 => N + H * 3,
                 G.Ne => Ne,
-                G.N2 => N,
+                G.N2 => N * 2,
                 G.CO => C + O,
                 G.CO2 => C + O * 2,
                 G.NO2 => N + O * 2,
@@ -593,7 +594,10 @@ class SolarSystemGenerator : CelestialGenerator
 
 
                 temperature = UpdateTemperature(temperature, atmosphere, hydrosphere, hydrosphereCoverage, orbit);
-                hydrosphere = HydrosphereFromTemperature(temperature, orbit.inner);
+                if (hydrosphere != Hydrosphere.None)
+                {
+                    hydrosphere = HydrosphereFromTemperature(temperature, orbit.inner);
+                }
                 hydrosphereCoverage = hydrosphere != Hydrosphere.None ? hydrosphereCoverage : 0;
 
                 hasLife = hydrosphere == Hydrosphere.Liquid && atmosphere.HasCO2() && d(10) <= 3;
@@ -797,8 +801,8 @@ class SolarSystemGenerator : CelestialGenerator
             int outerAlbedoRoll = d(10) +
                 (orbit.inner ? (
                 (atmosphere.pressure == 0 ? -2 : 0)
-                + (atmosphere.pressure >= 5 ? 2 : (atmosphere.pressure >= 50 ? 4 : 0))
-                + (hydrosphere == Hydrosphere.IceSheet ? (hydrosphereCoverage >= 50 ? -2 : (hydrosphereCoverage >= 90 ? -4 : 0)) : 0))
+                + (atmosphere.pressure >= 50 ? 4 : (atmosphere.pressure >= 5 ? 2 : 0))
+                + (hydrosphere == Hydrosphere.IceSheet ? (hydrosphereCoverage >= 90 ? -4 : (hydrosphereCoverage >= 50 ? -2 : 0)) : 0))
                 : (atmosphere.pressure >= 1 ? 1 : 0));
             int innerAlbedoRoll = d(10);
 
@@ -812,7 +816,7 @@ class SolarSystemGenerator : CelestialGenerator
                 case 6: albedoFactor = innerAlbedoRoll * 0.01 + 0.95; break;
                 case 7: albedoFactor = innerAlbedoRoll * 0.01 + (orbit.inner ? 1.05 : 0.95); break;
                 case 8: case 9: albedoFactor = innerAlbedoRoll * 0.01 + 1.05; break;
-                case 10: case 11: case 12: albedoFactor = innerAlbedoRoll * 0.01 + 1.15; break;
+                case 10: case 11: case 12: case 13: case 14: albedoFactor = innerAlbedoRoll * 0.01 + 1.15; break;
             }
 
             double vapourFactor = Math.Max((temperature - 240) / 100 * hydrosphereCoverage / 100 * d(10), 0);

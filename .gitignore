@@ -9,3 +9,7 @@ export.cfg
 # Mono-specific ignores
 .mono/
 data_*/
+
+# Model regression tests
+tests/bin/
+tests/obj/

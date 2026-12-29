@@ -1,5 +1,4 @@
 using Godot;
-using System.Collections.Generic;
 using System.Linq;
 
 public partial class MapView : Area2D
@@ -7,214 +6,146 @@ public partial class MapView : Area2D
 	private CameraBuddy camera;
 	private CollisionShape2D collision;
 	private MapModel Model;
-	private TileMap Tiles;
-	private TileMap grid;
-	private TileMap BuildingTiles;
+	private MapTileset terrainImages;
+	private MapTileset buildingImages;
+	private TileMapLayer tiles;
+	private TileMapLayer grid;
+	private TileMapLayer buildingTiles;
 	private Sidebar sidebar;
-
-	private TileModel root;
 
 	private int date = 2030;
 	private double turns = 0;
 	private double localEpoch = 2030;
 	private double localYearLength = 1.0; // Default to Earth's year (1 turn per year)
+
 	public override void _Ready()
 	{
-		TileModel startingTile = new(new Terrain(Terrain.TerrainType.InteruniversalSpace), null, 11, zoomable: true);
+		TileModel.activeTiles.Clear();
+		TileModel.RefreshEconomy();
+		var startingBuildings = FactionList.GetPlayerFaction().startingBuildings;
+		var startingTile = new TileModel(new Terrain(Terrain.TerrainType.InteruniversalSpace), null, 11, zoomable: true);
+		startingTile.internalMap = new MapModel(startingTile);
+		// Leave a free land tile so the player can expand the settlement.
+		var planet = startingTile.internalMap.FindHabitablePlanet(startingBuildings.Count + 1);
+		if (planet == null || !planet.PlaceStartingBuildings(startingBuildings))
+		{
+			GD.PushError("Could not find a planet with enough land for the starting buildings.");
+			SetProcessUnhandledInput(false);
+			return;
+		}
 
-		// universe start
-		Model = new MapModel(startingTile);
-		startingTile.internalMap = Model;
-		CreateSidebar();
-		camera = (CameraBuddy)GetNode("CameraBuddy");
-		collision = (CollisionShape2D)GetNode("CollisionShape2D");
-		CreateTileMap();
-
-		// Find habitable planet and set local year length
-		TileModel habitablePlanet = Model.FindHabitablePlanet();
-		if (double.TryParse(habitablePlanet.parent.terrain.props[PropKey.OrbitalPeriod], out double period) && period > 0)
+		if (planet.parent.terrain.props.TryGetValue(PropKey.OrbitalPeriod, out var value) &&
+			double.TryParse(value, out double period) && period > 0)
 		{
 			localYearLength = period;
 			localEpoch = RND.Next(1, 10001);
 			date = (int)(localEpoch / localYearLength);
 		}
 
-		UpdateWholeMapTo(habitablePlanet.parent.internalMap);
+		camera = GetNode<CameraBuddy>("CameraBuddy");
+		collision = GetNode<CollisionShape2D>("CollisionShape2D");
+		terrainImages = new MapTileset("tiles");
+		buildingImages = new MapTileset("buildings");
+		tiles = new TileMapLayer { TileSet = terrainImages.Tileset };
+		buildingTiles = new TileMapLayer { TileSet = buildingImages.Tileset };
+		grid = new TileMapLayer { TileSet = CreateGridTileset() };
+		AddChild(tiles);
+		AddChild(buildingTiles);
+		AddChild(grid);
 
-		PlaceStartingBuildings();
-		SetRootTo(startingTile);
-
-		UpdateWholeMapTo(Model);
-
+		sidebar = GD.Load<PackedScene>("res://src/Sidebar.tscn").Instantiate<Sidebar>();
+		sidebar.mapView = this;
+		AddChild(sidebar);
+		UpdateWholeMapTo(planet);
 		sidebar.SetDateLabelText(date + " CE");
 	}
 
-	// Handling zooming in and out
-	public override void _Input(InputEvent @event)
+	public override void _UnhandledInput(InputEvent @event)
 	{
-		if (@event is InputEventMouseButton)
-		{
-			InputEventMouseButton mouseClickEvent = @event as InputEventMouseButton;
+		if (@event is not InputEventMouseButton { Pressed: false } click ||
+			click.ButtonIndex is not (MouseButton.Left or MouseButton.Right)) { return; }
 
-			var pos = mouseClickEvent.Position - GetGlobalTransformWithCanvas().Origin;
-			var (x, y) = (pos.X / 64, pos.Y / 64);
-			if (x < Model.Tiles.GetLength(0) && y < Model.Tiles.GetLength(1))
+		var cell = tiles.LocalToMap(tiles.GetGlobalTransformWithCanvas().AffineInverse() * click.Position);
+		int x = cell.X, y = cell.Y;
+		if (x < 0 || y < 0 || x >= Model.Tiles.GetLength(0) || y >= Model.Tiles.GetLength(1)) { return; }
+
+		if (sidebar.selectedBuilding != null)
+		{
+			if (click.ButtonIndex == MouseButton.Left && Model.TryPlaceBuildingAt(sidebar.selectedBuilding, (x, y)))
 			{
-				if (sidebar.selectedBuilding == null)
-				{
-
-					if (mouseClickEvent.ButtonIndex == MouseButton.Left)
-					{
-						var Tile = TileAt((int)x, (int)y);
-						if (!mouseClickEvent.Pressed && Tile.zoomable && Model.GetBuildingAt((int)x, (int)y) == null)
-						{
-							ZoomInToInternalMap(Tile);
-						}
-					}
-					if (mouseClickEvent.ButtonIndex == MouseButton.Right && !mouseClickEvent.Pressed)
-					{
-						var Tile = TileAt((int)x, (int)y);
-						ZoomOutToExternalMap(Tile);
-					}
-				}
-				else if (!mouseClickEvent.Pressed)
-				{
-					if (mouseClickEvent.ButtonIndex == MouseButton.Left && Model.GetBuildingAt((int)x, (int)y) == null)
-					{
-						if (Model.TryPlaceBuildingAt(sidebar.selectedBuilding, ((int)x, (int)y)))
-						{
-							UpdateTileAtLocation(Model.Tiles[(int)x, (int)y], (int)x, (int)y);
-							UpdateSidePanelLabelText();
-							sidebar.SetAvailableBuildingsList(GetAvailableBuildingsList());
-						}
-					}
-					sidebar.SetSelectedBuilding(null);
-				}
+				UpdateTileAtLocation(x, y);
+				UpdateSidePanel();
 			}
+			sidebar.SetSelectedBuilding(null);
 		}
-	}
-
-	void SetRootTo(TileModel newRoot)
-	{
-		root = newRoot;
-		_ = root.UpdateHighestTransportInside(false);
-		_ = root.CalculateTotalChildResources();
-		_ = root.CalculateTotalChildCapacity();
-		_ = root.CalculateStorageBuildings();
-	}
-
-	void PlaceStartingBuildings()
-	{
-		Model.PlaceStartingBuildings(FactionList.GetPlayerFaction().startingBuildings);
-	}
-
-	void CreateTileMap()
-	{
-		var mapTileset = new MapTileset();
-
-		Tiles = new TileMap
+		else if (click.ButtonIndex == MouseButton.Right)
 		{
-			TileSet = mapTileset.tileset
-		};
-		AddChild(Tiles);
-
-		BuildingTiles = new TileMap
-		{
-			TileSet = mapTileset.buildingTileset
-		};
-		AddChild(BuildingTiles);
-
-		grid = new TileMap
-		{
-			TileSet = CreateGridTileset()
-		};
-		AddChild(grid);
-	}
-
-	void UpdateTileAtLocation(TileModel newTile, int x, int y)
-	{
-		Model.Tiles[x, y] = newTile;
-		Tiles.SetCell(0, new Vector2I(x, y), FindTileByName(Tiles.TileSet, "tiles/" + newTile.image), Vector2I.Zero);
-		var building = Model.GetBuildingAt(x, y);
-		if (building != null)
-		{
-			BuildingTiles.SetCell(0, new Vector2I(x, y), FindTileByName(BuildingTiles.TileSet, "buildings/" + building.template.image), Vector2I.Zero);
+			ZoomOutToExternalMap();
 		}
 		else
 		{
-			BuildingTiles.SetCell(0, new Vector2I(x, y), -1);
-		}
-
-		grid.SetCell(0, new Vector2I(x, y), FindTileByName(grid.TileSet, "border"), Vector2I.Zero);
-	}
-
-	public static int FindTileByName(TileSet tileSet, string name)
-	{
-		for (int i = 0; i < tileSet.GetSourceCount(); i++)
-		{
-			if (tileSet.GetSource(i).ResourceName == name)
+			var tile = Model.Tiles[x, y];
+			if (tile.zoomable && Model.GetBuildingAt(x, y) == null)
 			{
-				return i;
+				tile.internalMap ??= new MapModel(tile);
+				UpdateWholeMapTo(tile.internalMap);
 			}
 		}
-		return -1;
 	}
-	public void UpdateWholeMapTo(MapModel newModel)
+
+	private void UpdateTileAtLocation(int x, int y)
+	{
+		var cell = new Vector2I(x, y);
+		tiles.SetCell(cell, terrainImages.GetSourceId(Model.Tiles[x, y].image), Vector2I.Zero);
+		var building = Model.GetBuildingAt(x, y);
+		if (building != null)
+		{
+			buildingTiles.SetCell(cell, buildingImages.GetSourceId(building.template.image), Vector2I.Zero);
+		}
+		else
+		{
+			buildingTiles.EraseCell(cell);
+		}
+		grid.SetCell(cell, 0, Vector2I.Zero);
+	}
+
+	private void UpdateWholeMapTo(MapModel newModel)
 	{
 		Model = newModel;
-
-		var (width, height) = (newModel.Tiles.GetLength(0), newModel.Tiles.GetLength(1));
-		var (oldWidth, oldHeight) = (Model.Tiles != null) ? (Model.Tiles.GetLength(0), Model.Tiles.GetLength(1)) : (0, 0);
-
-		var newShape = (oldHeight != height) && (oldWidth != width);
-
-		if (newShape)
-		{
-			Tiles.Clear();
-		}
+		int width = Model.Tiles.GetLength(0), height = Model.Tiles.GetLength(1);
+		tiles.Clear();
+		buildingTiles.Clear();
+		grid.Clear();
 
 		for (int x = 0; x < width; x++)
 		{
 			for (int y = 0; y < height; y++)
 			{
-				UpdateTileAtLocation(newModel.Tiles[x, y], x, y);
+				UpdateTileAtLocation(x, y);
 			}
 		}
 
 		sidebar.SetScaleLabelText(DistanceScale.TextForScale(Model.parent.scale));
-		UpdateSidePanelLabelText();
-		sidebar.SetAvailableBuildingsList(GetAvailableBuildingsList());
-		MoveChild(sidebar, GetChildCount());
-
+		UpdateSidePanel();
 		camera.SetMapSize(width, height);
 		((RectangleShape2D)collision.Shape).Size = new Vector2(width * 64, height * 64);
 		collision.Position = new Vector2(width * 32, height * 32);
 	}
 
-	private void UpdateSidePanelLabelText()
+	private void UpdateSidePanel()
 	{
-		sidebar.SetSidePanelLabelText(Model.parent.GetAvailableResources().GetResourcesList() + "\nCurrently inside tile of type ", Model.parent.terrain.terrainType, (", " + Model.parent.terrain._debugProps()).TrimEnd(", ".ToCharArray()));
-	}
+		var resources = Model.parent.GetAvailableResources();
+		var terrain = Model.parent.terrain;
+		sidebar.SetSidePanelLabelText(resources.GetResourcesList() + "\nCurrently inside tile of type ", terrain.terrainType, (", " + terrain._debugProps()).TrimEnd(',', ' '));
 
-	public List<(BuildingTemplate, bool)> GetAvailableBuildingsList()
-	{
-		return [.. BuildingTemplateList.buildingTemplates.Where((buildingTemplate) =>
-			buildingTemplate.terrainTypes.Intersect(Model.GetTerrainTypes()).Count() > 0
-			 && FactionList.GetPlayerFaction().techsKnown.Contains(buildingTemplate.technology)
-			 && buildingTemplate.size == Model.GetTileScale()
-		).Select((buildingTemplate) =>
-			(
-				buildingTemplate,
-				Model.parent.GetAvailableResources().GetAmount(buildingTemplate.cost.resource) >= buildingTemplate.cost.amount
-			)
-		)];
-	}
-
-	public void CreateSidebar()
-	{
-		sidebar = GD.Load<PackedScene>("res://src/Sidebar.tscn").Instantiate() as Sidebar;
-		AddChild(sidebar);
-		sidebar.mapView = this;
+		var terrainTypes = Model.GetTerrainTypes();
+		var knownTechs = FactionList.GetPlayerFaction().techsKnown;
+		var available = BuildingTemplateList.buildingTemplates
+			.Where(template => template.size == Model.GetTileScale() &&
+				knownTechs.Contains(template.technology) && template.terrainTypes.Overlaps(terrainTypes))
+			.Select(template => (template, resources.GetAmount(template.cost.resource) >= template.cost.amount))
+			.ToList();
+		sidebar.SetAvailableBuildingsList(available);
 	}
 
 	static TileSet CreateGridTileset()
@@ -225,69 +156,32 @@ public partial class MapView : Area2D
 			Texture = GD.Load<Texture2D>("res://assets/border.png"),
 			TextureRegionSize = new Vector2I(64, 64)
 		};
-		s.CreateTile(Vector2I.Zero, new Vector2I(1, 1));
-		s.ResourceName = "border";
-		_ = tileset.AddSource(s, -1);
+		s.CreateTile(Vector2I.Zero);
+		tileset.AddSource(s, 0);
 		tileset.TileSize = new Vector2I(64, 64);
 		return tileset;
 	}
 
-	private void ZoomInToInternalMap(TileModel Tile)
+	private void ZoomOutToExternalMap()
 	{
-		Tile.internalMap ??= new MapModel(Tile);
-		_ = Tile.UpdateHighestTransportInside();
-		_ = Tile.CalculateStorageBuildings();
-		_ = Tile.CalculateTotalChildResources();
-		_ = Tile.CalculateTotalChildCapacity();
-		UpdateWholeMapTo(Tile.internalMap);
-	}
-
-	private void ZoomOutToExternalMap(TileModel Tile)
-	{
-		if (Tile.parent.parent == null)
+		var current = Model.parent;
+		if (current.parent == null)
 		{
-			Tile.parent.parent = new TileModel(new Terrain(Terrain.TerrainType.InteruniversalSpace), null, Tile.scale + 2, zoomable: true);
-			SetRootTo(Tile.parent.parent);
+			current.parent = new TileModel(new Terrain(Terrain.TerrainType.InteruniversalSpace), null, current.scale + 1, zoomable: true);
+			current.parent.internalMap = new MapModel(current.parent);
+			var siblings = current.parent.internalMap.Tiles;
+			siblings[RND.Next(0, siblings.GetLength(0)), RND.Next(0, siblings.GetLength(1))] = current;
+			TileModel.RefreshEconomy();
 		}
-		if (Tile.parent.parent.internalMap == null)
-		{
-			Tile.parent.parent.internalMap = new MapModel(Tile.parent.parent);
-			MapModel grandparentMap = Tile.parent.parent.internalMap;
-			grandparentMap.Tiles[RND.Next(0, 10), RND.Next(0, 10)] = Tile.parent;
-		}
-		_ = Tile.parent.parent.UpdateHighestTransportInside();
-		_ = Tile.parent.parent.CalculateStorageBuildings();
-		_ = Tile.parent.parent.CalculateTotalChildResources();
-		_ = Tile.parent.parent.CalculateTotalChildCapacity();
-		UpdateWholeMapTo(Tile.parent.parent.internalMap);
-	}
-
-	private TileModel TileAt(int x, int y)
-	{
-		return Model.Tiles[x, y];
+		UpdateWholeMapTo(current.parent.internalMap);
 	}
 
 	public void NextTurn()
 	{
-		foreach (TileModel tile in TileModel.activeTiles)
-		{
-			_ = tile.UpdateHighestTransportInside();
-			_ = tile.CalculateTotalChildResources();
-			_ = tile.CalculateTotalChildCapacity();
-			tile.internalMap.NextTurn();
-		}
-		_ = Model.parent.UpdateHighestTransportInside();
-		_ = Model.parent.CalculateTotalChildResources();
-		_ = Model.parent.CalculateTotalChildCapacity();
-
-		// Increment total turns
+		TileModel.AdvanceTurn();
 		turns += 1.0;
-
-		// Calculate the current year based on turns and local year length
 		date = (int)((localEpoch + turns) / localYearLength);
-
-		UpdateSidePanelLabelText();
-		sidebar.SetAvailableBuildingsList(GetAvailableBuildingsList());
+		UpdateSidePanel();
 		sidebar.SetDateLabelText(date + " CE");
 	}
 }

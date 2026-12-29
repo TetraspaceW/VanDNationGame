@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 class TerrainGenerator(TileModel insideTile)
 {
@@ -434,21 +433,7 @@ class TerrainGenerator(TileModel insideTile)
                 }
                 break;
             case Terrain.TerrainType.VerdantTerrain:
-                switch (tile.scale)
-                {
-                    case -18:
-                        Fill(Tiles, [
-                            new TerrainRule(Terrain.TerrainType.Mineral, true, props: new Dictionary<PropKey, string> {
-                                { PropKey.Mineral, Terrain.Mineral.Silica.ToString() }
-                            })
-                        ]);
-                        break;
-                    default:
-                        Fill(Tiles, [
-                            new TerrainRule(Terrain.TerrainType.VerdantTerrain, true, 99, props: terrain.props), .. GetLifeForTerrain(terrain)
-                        ]);
-                        break;
-                }
+                FillHabitat(Tiles, terrain);
                 break;
             case Terrain.TerrainType.IceSheet:
                 switch (tile.scale)
@@ -474,9 +459,7 @@ class TerrainGenerator(TileModel insideTile)
                         Tiles = WaterFill(Tiles);
                         break;
                     default:
-                        Fill(Tiles, [
-                            new TerrainRule(Terrain.TerrainType.Ocean, true, 99, props: tile.terrain.props), .. GetLifeForTerrain(terrain)
-                        ]);
+                        FillHabitat(Tiles, terrain);
                         break;
                 }
                 break;
@@ -645,10 +628,7 @@ class TerrainGenerator(TileModel insideTile)
                     (Terrain.TerrainType)Enum.Parse(typeof(Terrain.TerrainType), terrain.props[PropKey.Habitat]),
                     tile.terrain.props
                 );
-                var lifeformSurroundingsTerrainRule = new[] {
-                    new TerrainRule (lifeformSurroundingTerrain.terrainType, true, 99, lifeformSurroundingTerrain.props)
-                }.Concat(GetLifeForTerrain(lifeformSurroundingTerrain)).ToArray();
-                Fill(Tiles, lifeformSurroundingsTerrainRule);
+                FillHabitat(Tiles, lifeformSurroundingTerrain);
                 var organismCenter = TerrainGenRule.ArbitraryCenter(Tiles);
                 AddCircle(Tiles, [
                     new TerrainRule(Terrain.TerrainType.Skin, true)
@@ -738,18 +718,16 @@ class TerrainGenerator(TileModel insideTile)
                 Tiles = WaterFill(Tiles);
                 break;
             case Terrain.TerrainType.Atom:
-                // Check if the atom is ionized
-                bool isIonized = terrain.props.ContainsKey(PropKey.AtomIsIonized) &&
-                    bool.Parse(terrain.props[PropKey.AtomIsIonized]);
-
-                if (isIonized)
+            case Terrain.TerrainType.Nucleus:
+                bool isIonized = terrain.props.TryGetValue(PropKey.AtomIsIonized, out var ionized) && bool.Parse(ionized);
+                var background = isIonized ? Terrain.TerrainType.IntermolecularSpace : Terrain.TerrainType.ElectronCloud;
+                Fill(Tiles, [new TerrainRule(background)]);
+                if (terrain.terrainType == Terrain.TerrainType.Nucleus && scale == -30)
                 {
-                    Fill(Tiles, [new TerrainRule(Terrain.TerrainType.IntermolecularSpace, false)]);
-                    _ = AddCenter(Tiles, [new TerrainRule(Terrain.TerrainType.Nucleus, true, props: terrain.props)]);
+                    AtomGenerator.PlaceNucleons(tile, Tiles);
                 }
                 else
                 {
-                    Fill(Tiles, [new TerrainRule(Terrain.TerrainType.ElectronCloud, false)]);
                     _ = AddCenter(Tiles, [new TerrainRule(Terrain.TerrainType.Nucleus, true, props: terrain.props)]);
                 }
                 break;
@@ -772,42 +750,6 @@ class TerrainGenerator(TileModel insideTile)
                 break;
             case Terrain.TerrainType.NeutronDegenerateMatter:
                 Fill(Tiles, [new TerrainRule(Terrain.TerrainType.Neutron, true)]);
-                break;
-            case Terrain.TerrainType.Nucleus:
-                // TODO: fix this garbage
-                bool parentIsIonized = terrain.props.ContainsKey(PropKey.AtomIsIonized) &&
-                    bool.Parse(terrain.props[PropKey.AtomIsIonized]);
-
-                if (parentIsIonized)
-                {
-                    Fill(Tiles, [new TerrainRule(Terrain.TerrainType.IntermolecularSpace, false)]);
-                }
-                else
-                {
-                    Fill(Tiles, [new TerrainRule(Terrain.TerrainType.ElectronCloud, false)]);
-                }
-
-                switch (tile.scale)
-                {
-                    case -30:
-                        var nucleusCenter = parentIsIonized
-                            ? AddCenter(Tiles, [new TerrainRule(Terrain.TerrainType.IntermolecularSpace, false)])
-                            : AddCenter(Tiles, [new TerrainRule(Terrain.TerrainType.ElectronCloud, false)]);
-
-                        double massNumber = AtomGenerator.GetMassNumber(terrain);
-
-                        AddCircle(Tiles, [
-                                new TerrainRule(Terrain.TerrainType.Proton, true),
-                                new TerrainRule(Terrain.TerrainType.Neutron, true)
-                            ],
-                            nucleusCenter,
-                            (int)(Math.Pow(massNumber, 1.0 / 3.0) * 0.6),
-                            true
-                        );
-                        break;
-
-                    default: _ = AddCenter(Tiles, [new TerrainRule(Terrain.TerrainType.Nucleus, true, props: terrain.props)]); break;
-                }
                 break;
             case Terrain.TerrainType.Proton:
                 Tiles = new NucleonGenerator(tile, Terrain.QuarkFlavour.Up, Terrain.QuarkFlavour.Up, Terrain.QuarkFlavour.Down).GenerateNucleon();
@@ -1016,7 +958,7 @@ class TerrainGenerator(TileModel insideTile)
 
         return StructureFill(tiles,
             [
-                .. Chem.HYDROGEN.RotateAll(0.898 / H * 2),
+                .. Chem.HYDROGEN.RotateAll(0.898 / (H * 2)),
                 .. Chem.HELIUM.RotateAll(0.102 / He),
                 .. Chem.METHANE.RotateAll(300e-6 / (C + H * 4)),
                 .. Chem.AMMONIA.RotateAll(260e-6 / (N + H * 3)),
@@ -1058,6 +1000,23 @@ class TerrainGenerator(TileModel insideTile)
             Terrain.PlanetType.Terrestrial or Terrain.PlanetType.Chunk => true,
             _ => false,
         };
+    }
+
+    private void FillHabitat(TileModel[,] tiles, Terrain habitat)
+    {
+        // An insect's surroundings reach the same mineral layer as open land.
+        if (habitat.terrainType == Terrain.TerrainType.VerdantTerrain && tile.scale == -18)
+        {
+            Fill(tiles, [
+                new TerrainRule(Terrain.TerrainType.Mineral, true, props: new Dictionary<PropKey, string> {
+                    { PropKey.Mineral, Terrain.Mineral.Silica.ToString() }
+                })
+            ]);
+            return;
+        }
+        Fill(tiles, [
+            new TerrainRule(habitat.terrainType, true, 99, props: habitat.props), .. GetLifeForTerrain(habitat)
+        ]);
     }
 
     private TerrainRule[] GetLifeForTerrain(Terrain terrain)

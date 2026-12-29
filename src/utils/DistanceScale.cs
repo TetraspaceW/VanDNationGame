@@ -1,7 +1,7 @@
 
 public partial class DistanceScale
 {
-    private static readonly string[] numberNames = ["", " thousand", " million", " billion", " trillion", " quadrillion", " pentillion", " sextillion", " septillion", " octillion", " nonillion",];
+    private static readonly string[] numberNames = ["", " thousand", " million", " billion", " trillion", " quadrillion", " quintillion", " sextillion", " septillion", " octillion", " nonillion",];
     private static readonly (int, string)[] units = [
             (-51, "lp"),
             (-40, "ym"), (-37, "zm"), (-34, "am"), (-31, "fm"), (-26, "Å"), (-22, "um"), (-19, "mm"), (-16, "m"),

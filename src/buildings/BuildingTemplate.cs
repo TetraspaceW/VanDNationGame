@@ -15,7 +15,7 @@ public partial class BuildingTemplate
         this.extraction = extraction;
         this.transport = transport;
         this.process = process;
-        if (image != null) { this.image = image; } else { this.image = name.ToLower(); }
+        if (image != null) { this.image = image; } else { this.image = name.ToLowerInvariant(); }
         this.maintenance = maintenance;
     }
 

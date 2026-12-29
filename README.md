@@ -7,10 +7,19 @@ This game is a universe generator. Each map is 10×10 tiles, and clicking on a t
 
 ## Installation
 
-The game is made in Godot Mono 3.4.4, which can be downloaded at https://godotengine.org/download/windows.
+Install the .NET build of [Godot 4.7.2](https://godotengine.org/download/archive/4.7.2-stable/) and the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0). Import `project.godot` in Godot, build the C# project and press F5 to play.
 
-For C#, the .NET SDK is needed, which can be downloaded at https://dotnet.microsoft.com/en-us/download. 
+## Tests
 
-Once Godot Mono and the .NET SDK are set up, the project can be imported into Godot by opening Godot, choosing "Import", and then importing the `project.godot`. Depending on how Mono was set up, Godot might not like building it straight away; if it gives a strange error like "build tools not found", check to make sure the .NET SDK in installed and otherwise in the Godot editor try Editor > Editor Settings > Mono > Builds and choosing a different build tool.
+Run these commands from the project root. The smoke test uses the Godot .NET executable on your PATH.
 
-Things that would be nice to have in the game are in the Github issues https://github.com/TetraspaceW/VanDNationGame/issues.
+```sh
+dotnet build
+dotnet run --project tests/GameTests.csproj
+godot --headless --import
+godot --headless --script tests/SmokeTest.gd
+```
+
+The C# tests cover world generation, nuclei, building placement and resource accounting. The Godot test starts a new game, advances turns, checks map navigation and buys a building.
+
+See the [GitHub issues](https://github.com/TetraspaceW/VanDNationGame/issues) for proposed features.

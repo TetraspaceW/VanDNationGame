@@ -25,8 +25,7 @@ class TechTree
         public List<TreeTechnology> techs;
         public TechTreeLoader()
         {
-            var techFile = System.IO.File.ReadAllText("./src/technology/techs.json");
-            var importedTechs = JsonConvert.DeserializeObject<List<Technology>>(techFile).Select((tech) => new TreeTechnology(tech)).ToList();
+            var importedTechs = GameData.Load<List<Technology>>("techs.json").Select((tech) => new TreeTechnology(tech)).ToList();
 
             for (int i = 0; i < importedTechs.Count(); i++)
             {

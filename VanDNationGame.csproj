@@ -5,5 +5,8 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <EmbeddedResource Include="src/**/*.json" LogicalName="%(Filename)%(Extension)" />
+    <Compile Remove="tests/**/*.cs" />
+    <InternalsVisibleTo Include="GameTests" />
   </ItemGroup>
 </Project>

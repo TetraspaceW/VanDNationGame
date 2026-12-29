@@ -119,6 +119,7 @@
             "range": -5,
             "amount": 10,
             "resources": [
+                "Energy",
                 "Metal",
                 "Electronics",
                 "Metamaterials"
@@ -167,6 +168,7 @@
             "range": -3,
             "amount": 100,
             "resources": [
+                "Energy",
                 "Metal",
                 "Electronics",
                 "Metamaterials"
@@ -261,6 +263,7 @@
     },
     {
         "name": "Inner System Probe",
+        "image": "satellite",
         "size": -5,
         "terrainTypes": [
             "InnerSolarSystem"
@@ -277,6 +280,7 @@
     },
     {
         "name": "Outer System Probe",
+        "image": "satellite",
         "size": -4,
         "terrainTypes": [
             "OuterSolarSystem"
@@ -293,6 +297,7 @@
     },
     {
         "name": "Space Station",
+        "image": "satellite",
         "size": -9,
         "terrainTypes": [
             "LunarOrbit"
@@ -313,6 +318,7 @@
     },
     {
         "name": "Space Telescope",
+        "image": "satellite",
         "size": -9,
         "terrainTypes": [
             "LunarOrbit"
@@ -333,6 +339,7 @@
     },
     {
         "name": "Lunar Base",
+        "image": "spaceport",
         "size": -10,
         "terrainTypes": [
             "BarrenTerrain"

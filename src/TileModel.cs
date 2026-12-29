@@ -1,6 +1,6 @@
-using System.Linq;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 public partial class TileModel(Terrain terrain, TileModel parent, int scale, bool zoomable = false)
 {
@@ -13,12 +13,7 @@ public partial class TileModel(Terrain terrain, TileModel parent, int scale, boo
     public TileResources localResources = GetResources(terrain, scale);
 
     public static HashSet<TileModel> activeTiles = [];
-    public HashSet<Building> storageBuildings = [];
-
-    // recursive
-    public TileResources totalChildResources = new();
-    public TileResources totalChildCapacity = new();
-    public int highestTransportInside = int.MinValue;
+    private static readonly Dictionary<TileModel, List<Building>> storageByRegion = [];
 
     public void SetTerrainType(Terrain.TerrainType terrainType)
     {
@@ -28,125 +23,6 @@ public partial class TileModel(Terrain terrain, TileModel parent, int scale, boo
 
     public static TileResources GetResources(Terrain terrain, int scale) { return new TileResources(); }
 
-    public void BuildingMaintenanceTick()
-    {
-        internalMap.Buildings.ForEach((building) =>
-        {
-            building.active = building.TryMaintenance(this);
-        });
-    }
-
-    public void BuildingResourcesTick()
-    {
-        var buildings = internalMap.Buildings;
-        buildings.ForEach((building) =>
-        {
-            BuildingTemplate.Extraction extraction = building.template.extraction;
-            if (extraction != null && building.active)
-            {
-                TemporarilyAddLocalResources(extraction.resource, extraction.rate);
-            }
-        });
-
-        buildings.ForEach((building) =>
-        {
-            BuildingTemplate.Process process = building.template.process;
-            if (process != null && totalChildResources.GetAmount(process.input) >= process.rate && building.active)
-            {
-                SubtractResource(process.input, process.rate);
-                TemporarilyAddLocalResources(process.output, process.rate * process.amount);
-            }
-        });
-
-        BuildingMaintenanceTick();
-    }
-
-    public int UpdateHighestTransportInside(bool onTurn = true)
-    {
-        int transportRange = int.MinValue;
-        if (internalMap != null) // this weird check makes me think it binds to maps instead
-        {
-            transportRange = internalMap.Buildings
-               .Where((building) => building.template.transport != null && building.active)
-               .Select((building) => building.template.transport.range)
-               .Append(int.MinValue)
-               .Max();
-
-            foreach (var tile in internalMap.Tiles)
-            {
-                transportRange = Math.Max(tile.UpdateHighestTransportInside(onTurn), transportRange);
-            }
-        }
-
-        highestTransportInside = transportRange;
-        return transportRange;
-    }
-
-    public int CalculateHighestTransportNeigbouring()
-    {
-        var tileConsidered = parent;
-        var highestTransportNeighboring = highestTransportInside;
-        while (tileConsidered != null)
-        {
-            if (tileConsidered.highestTransportInside >= tileConsidered.scale)
-            {
-                highestTransportNeighboring = Math.Max(highestTransportNeighboring, tileConsidered.highestTransportInside);
-            }
-            tileConsidered = tileConsidered.parent;
-        }
-
-        return highestTransportNeighboring;
-    }
-
-    public HashSet<Building> CalculateStorageBuildings(bool onTurn = true)
-    {
-        var buildings = new HashSet<Building>();
-        if (internalMap != null) // this weird check makes me think it binds to maps instead
-        {
-            buildings = [.. internalMap.Buildings.Where((building) => building.template.transport != null && building.active && building.template.transport.range >= scale)];
-
-            foreach (var tile in internalMap.Tiles)
-            {
-                buildings.UnionWith(tile.storageBuildings.Where((building) => building.template.transport != null && building.active && building.template.transport.range >= scale).ToHashSet());
-            }
-        }
-        if (parent != null)
-        {
-            buildings.UnionWith(parent.storageBuildings);
-        }
-        storageBuildings = buildings;
-        return buildings;
-    }
-
-    public TileResources CalculateTotalChildResources()
-    {
-        var resources = new TileResources();
-        if (internalMap != null)
-        {
-            foreach (var building in storageBuildings)
-            {
-                resources.AddTileResources(building.storage);
-            }
-        }
-
-        totalChildResources = resources;
-        return resources;
-    }
-    public TileResources CalculateTotalChildCapacity()
-    {
-        var resources = new TileResources();
-        if (internalMap != null)
-        {
-            foreach (var building in storageBuildings)
-            {
-                resources.AddTileResources(TileResources.SubtractTileResources(building.capacity, building.storage));
-            }
-        }
-
-        totalChildCapacity = resources;
-        return resources;
-    }
-
     public TileModel GetParentAtScale(int scale)
     {
         if (scale < this.scale) { return null; }
@@ -154,86 +30,131 @@ public partial class TileModel(Terrain terrain, TileModel parent, int scale, boo
         return parent.GetParentAtScale(scale);
     }
 
+    // Each transport serves exactly the subtree rooted at the limit of its range.
+    // Index the building once, so zoom order cannot duplicate or hide its inventory.
+    public static void RefreshEconomy()
+    {
+        storageByRegion.Clear();
+        foreach (var tile in activeTiles)
+        {
+            foreach (var building in tile.internalMap.Buildings)
+            {
+                var transport = building.template.transport;
+                if (!building.active || transport == null) { continue; }
+
+                var region = tile.GetParentAtScale(transport.range);
+                if (region == null) { continue; }
+                if (!storageByRegion.TryGetValue(region, out var storage))
+                {
+                    storageByRegion[region] = storage = [];
+                }
+                storage.Add(building);
+            }
+        }
+    }
+
+    private IEnumerable<Building> StorageBuildings()
+    {
+        for (var region = this; region != null; region = region.parent)
+        {
+            if (storageByRegion.TryGetValue(region, out var buildings))
+            {
+                foreach (var building in buildings) { yield return building; }
+            }
+        }
+    }
+
+    // All maps use the same transport network for a turn. Maintenance determines
+    // which buildings (including transports) will operate next turn.
+    public static void AdvanceTurn()
+    {
+        RefreshEconomy();
+        foreach (var tile in activeTiles) { tile.ExtractResources(); }
+        foreach (var tile in activeTiles) { tile.ProcessResources(); }
+        foreach (var tile in activeTiles)
+        {
+            foreach (var building in tile.internalMap.Buildings)
+            {
+                building.active = building.TryMaintenance(tile);
+            }
+        }
+        RefreshEconomy();
+    }
+
+    private void ExtractResources()
+    {
+        foreach (var building in internalMap.Buildings)
+        {
+            var extraction = building.template.extraction;
+            if (building.active && extraction != null)
+            {
+                TransferResource(extraction.resource, extraction.rate, deposit: true);
+            }
+        }
+    }
+
+    private void ProcessResources()
+    {
+        foreach (var building in internalMap.Buildings)
+        {
+            var process = building.template.process;
+            if (!building.active || process == null) { continue; }
+
+            var output = process.rate * process.amount;
+            var capacity = StorageBuildings().Sum(b => b.capacity.GetAmount(process.output) - b.storage.GetAmount(process.output));
+            if (capacity >= output && TrySubtractResource(process.input, process.rate))
+            {
+                TransferResource(process.output, output, deposit: true);
+            }
+        }
+    }
+
     public TileResources GetAvailableResources()
     {
-        return totalChildResources;
-    }
-
-
-    public void SubtractResource(string resource, decimal amount)
-    {
-        SubtractResourceFromThisOrChildren(resource, amount);
-    }
-
-    private void SubtractResourceFromThisOrChildren(string resource, decimal amount)
-    {
-        var childrenWithResource = GetChildrenWithResource(resource);
-        var totalAmountInChildren = totalChildResources.GetAmount(resource);
-        childrenWithResource.ForEach((it) =>
+        var resources = new TileResources();
+        foreach (var building in StorageBuildings())
         {
-            it.Item1.SubtractResourceFromStorage(resource, amount * (it.Item2 / totalAmountInChildren));
-        });
-        _ = CalculateTotalChildCapacity();
-        _ = CalculateTotalChildResources();
-
-    }
-
-    private void TemporarilyAddLocalResources(string resource, decimal amount)
-    {
-        var childrenWithCapacity = GetChildrenWithCapacity(resource);
-        var totalCapcityInChildren = totalChildCapacity.GetAmount(resource);
-        if (totalCapcityInChildren < amount)
-        {
-            amount = totalCapcityInChildren;
+            resources.AddTileResources(building.storage);
         }
-        childrenWithCapacity.ForEach((it) =>
-        {
-            it.Item1.AddResourceToStorage(resource, amount * (it.Item2 / totalCapcityInChildren));
-        });
-        _ = CalculateTotalChildCapacity();
-        _ = CalculateTotalChildResources();
+        return resources;
     }
 
-    private void AddToAllParents(string resource, decimal amount)
+    public bool TrySubtractResource(string resource, decimal amount)
     {
-        var tile = this;
-        while (tile != null)
-        {
-            tile.totalChildResources.AddAmount(resource, amount);
-            tile = tile.parent;
-        }
+        return TransferResource(resource, amount, deposit: false);
     }
 
-    public List<(Building, decimal)> GetChildrenWithResource(string resource)
+    private bool TransferResource(string resource, decimal amount, bool deposit)
     {
-        var childrenWithResource = new List<(Building, decimal)>();
-        if (internalMap != null)
+        if (amount < 0) { return false; }
+        if (amount == 0) { return true; }
+
+        // Work from live balances because multiple maps can share the same storage.
+        var stores = new List<(Building building, decimal available)>();
+        decimal total = 0;
+        foreach (var building in StorageBuildings())
         {
-            foreach (var building in storageBuildings)
-            {
-                var resourcesInTile = building.storage.GetAmount(resource);
-                if (resourcesInTile > 0)
-                {
-                    childrenWithResource.Add((building, resourcesInTile));
-                }
-            }
+            var stored = building.storage.GetAmount(resource);
+            var available = deposit ? building.capacity.GetAmount(resource) - stored : stored;
+            if (available <= 0) { continue; }
+            stores.Add((building, available));
+            total += available;
         }
-        return childrenWithResource;
-    }
-    public List<(Building, decimal)> GetChildrenWithCapacity(string resource)
-    {
-        var childrenWithResource = new List<(Building, decimal)>();
-        if (internalMap != null)
+
+        if (!deposit && amount > total) { return false; }
+        amount = Math.Min(amount, total);
+        // Keep at least the four decimal places used by small mines. Unbounded
+        // repeating shares can otherwise leave an unspendable fractional balance.
+        int precision = Math.Max(4, (int)Math.Max(amount.Scale, total.Scale));
+        foreach (var (building, available) in stores)
         {
-            foreach (var building in storageBuildings)
-            {
-                var resourcesInTile = building.capacity.GetAmount(resource) - building.storage.GetAmount(resource);
-                if (resourcesInTile > 0)
-                {
-                    childrenWithResource.Add((building, resourcesInTile));
-                }
-            }
+            // Split proportionally, leaving the exact remainder for the last store.
+            var share = available == total ? amount : decimal.Round(amount * available / total, precision);
+            if (deposit) { building.AddResourceToStorage(resource, share); }
+            else { building.SubtractResourceFromStorage(resource, share); }
+            amount -= share;
+            total -= available;
         }
-        return childrenWithResource;
+        return true;
     }
 }

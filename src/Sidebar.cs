@@ -28,7 +28,7 @@ public partial class Sidebar : CanvasLayer
 
 	public void SetScaleLabelText(string text) { SetLabelText(scaleLabel, text); }
 
-	public void SetDateLabelText(string text) { SetLabelText(dateLabel, "[right]", text); }
+	public void SetDateLabelText(string text) { SetLabelText(dateLabel, "[right]", text, "[/right]"); }
 
 	public void SetSidePanelLabelText(params object[] what) { SetLabelText(sidePanelLabel, what); }
 
@@ -42,9 +42,11 @@ public partial class Sidebar : CanvasLayer
 
 	public void SetAvailableBuildingsList(List<(BuildingTemplate, bool)> buildings)
 	{
+		selectedBuilding = null;
 		foreach (BuildingButton button in availableBuildingsTable.GetChildren().Cast<BuildingButton>())
 		{
 			availableBuildingsTable.RemoveChild(button);
+			button.QueueFree();
 		}
 
 		buildings.ForEach((building) =>

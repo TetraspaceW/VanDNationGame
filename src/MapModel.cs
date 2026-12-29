@@ -1,19 +1,13 @@
 using System.Collections.Generic;
 using System.Linq;
+
 public partial class MapModel
 {
 	public TileModel[,] Tiles;
 	public TileModel parent;
 	public List<Building> Buildings = [];
 
-	public MapModel(TileModel parent)
-	{
-		this.parent = parent;
-		Tiles = new TileModel[10, 10];
-
-		var generator = new TerrainGenerator(insideTile: parent);
-		Tiles = generator.GenerateTerrain();
-	}
+	public MapModel(TileModel parent) : this(parent, new TerrainGenerator(parent).GenerateTerrain()) { }
 
 	public MapModel(TileModel parent, TileModel[,] tiles)
 	{
@@ -21,89 +15,91 @@ public partial class MapModel
 		Tiles = tiles;
 	}
 
-	public TileModel FindHabitablePlanet()
+	public MapModel FindHabitablePlanet(int requiredSites = 1)
 	{
-		if (parent.terrain.terrainType == Terrain.TerrainType.VerdantTerrain) { return parent; }
-		else
+		if (parent.terrain.terrainType == Terrain.TerrainType.TerrestrialPlanet)
 		{
-			var yWidth = Tiles.GetLength(1);
-			foreach (var i in Enumerable.Range(0, Tiles.Length).OrderBy(x => RND.Next()))
+			return StartingSites().Take(requiredSites).Count() == requiredSites ? this : null;
+		}
+
+		foreach (var tile in Tiles.Cast<TileModel>().Where(t => t.zoomable && t.scale >= -9).OrderBy(_ => RND.Next()))
+		{
+			var terrain = tile.terrain;
+			if (terrain.terrainType is Terrain.TerrainType.Star or Terrain.TerrainType.GasGiant) { continue; }
+			if (terrain.props.TryGetValue(PropKey.PlanetIsLifeBearing, out var life) && !bool.Parse(life)) { continue; }
+			if (terrain.props.TryGetValue(PropKey.PlanetHydrosphereCoverage, out var coverage) &&
+				int.Parse(coverage) is < 25 or > 75) { continue; }
+
+			// Only retain newly generated maps on the path to the starting planet.
+			// Solar systems already have connected maps that must stay together.
+			var candidate = tile.internalMap ?? new MapModel(tile);
+			var planet = candidate.FindHabitablePlanet(requiredSites);
+			if (planet != null)
 			{
-				var tile = Tiles[i / yWidth, i % yWidth];
-				TileModel foundHabitablePlanet = null;
-				if (tile.zoomable && tile.scale >= -10)
+				tile.internalMap = candidate;
+				return planet;
+			}
+		}
+		return null;
+	}
+
+	private IEnumerable<(int, int)> StartingSites()
+	{
+		for (int x = 0; x < Tiles.GetLength(0); x++)
+		{
+			for (int y = 0; y < Tiles.GetLength(1); y++)
+			{
+				if (Tiles[x, y].terrain.terrainType == Terrain.TerrainType.VerdantTerrain && GetBuildingAt(x, y) == null)
 				{
-					if (parent.terrain.terrainType == Terrain.TerrainType.Star || parent.terrain.terrainType == Terrain.TerrainType.GasGiant) { return null; }
-					if (parent.terrain.props.TryGetValue(PropKey.PlanetIsLifeBearing, out string prop) && !bool.Parse(prop)) { return null; }
-					if (parent.terrain.props.TryGetValue(PropKey.PlanetHydrosphereCoverage, out prop) && (double.Parse(prop) < 25 || double.Parse(prop) > 75)) { return null; }
-
-					tile.internalMap ??= new MapModel(tile);
-					foundHabitablePlanet = tile.internalMap.FindHabitablePlanet();
+					yield return (x, y);
 				}
-
-				if (foundHabitablePlanet != null) { return foundHabitablePlanet; }
 			}
-			return null;
 		}
 	}
 
-	public void PlaceStartingBuildings(List<string> buildings)
+	public bool PlaceStartingBuildings(List<string> buildings)
 	{
-		buildings.ForEach((building) =>
+		var sites = StartingSites().OrderBy(_ => RND.Next()).Take(buildings.Count).ToArray();
+		var templates = buildings.Select(BuildingTemplateList.Get).ToArray();
+		if (sites.Length < buildings.Count || templates.Any(t => t.size != GetTileScale() ||
+			!t.terrainTypes.Contains(Terrain.TerrainType.VerdantTerrain))) { return false; }
+
+		for (int i = 0; i < buildings.Count; i++)
 		{
-			_ = TryPlaceBuildingAt(
-				BuildingTemplateList.Get(building),
-				GetUnoccupiedTileOfType(Terrain.TerrainType.VerdantTerrain),
-				ignoreCost: true
-			);
-		});
+			if (!TryPlaceBuildingAt(templates[i], sites[i], ignoreCost: true)) { return false; }
+		}
+		return true;
 	}
 
-	public bool TryPlaceBuildingAt(BuildingTemplate building, (int, int) coords, bool ignoreCost = false)
+	public bool TryPlaceBuildingAt(BuildingTemplate building, (int x, int y) coords, bool ignoreCost = false)
 	{
-		bool canPlaceBuildingHere = building.terrainTypes.Contains(Tiles[coords.Item1, coords.Item2].terrain.terrainType);
-		if (canPlaceBuildingHere)
-		{
-			Buildings.Add(new Building(
-				coords,
-				building
-			));
-			_ = parent.CalculateStorageBuildings(false);
-			_ = parent.CalculateTotalChildCapacity();
-			_ = parent.CalculateTotalChildResources();
-			if (!ignoreCost)
-			{
-				parent.SubtractResource(building.cost.resource, building.cost.amount);
-			}
-			_ = TileModel.activeTiles.Add(parent);
-			_ = parent.UpdateHighestTransportInside(false);
-			_ = parent.CalculateStorageBuildings(false);
-			_ = parent.CalculateTotalChildCapacity();
-			_ = parent.CalculateTotalChildResources();
-		}
-		return canPlaceBuildingHere;
+		var (x, y) = coords;
+		if (parent.internalMap != null && parent.internalMap != this) { return false; }
+		if (x < 0 || y < 0 || x >= Tiles.GetLength(0) || y >= Tiles.GetLength(1) ||
+			building.size != GetTileScale() || GetBuildingAt(x, y) != null) { return false; }
 
+		var site = Tiles[x, y];
+		if (!building.terrainTypes.Contains(site.terrain.terrainType)) { return false; }
+		if (!ignoreCost && !parent.TrySubtractResource(building.cost.resource, building.cost.amount)) { return false; }
+
+		// A larger site replaces every building beneath it. Keep the terrain
+		// intact and leave unrelated branches of the map alone.
+		foreach (var nested in TileModel.activeTiles.Where(t => t.GetParentAtScale(site.scale) == site).ToArray())
+		{
+			nested.internalMap.Buildings.Clear();
+			TileModel.activeTiles.Remove(nested);
+		}
+
+		parent.internalMap ??= this;
+		Buildings.Add(new Building(coords, building));
+		TileModel.activeTiles.Add(parent);
+		TileModel.RefreshEconomy();
+		return true;
 	}
 
 	public Building GetBuildingAt(int x, int y)
 	{
-		return Buildings.FirstOrDefault((building) => { return building.coords.Item1 == x && building.coords.Item2 == y; });
-	}
-
-	private (int, int) GetUnoccupiedTileOfType(Terrain.TerrainType type)
-	{
-		var (width, height) = TerrainGenerator.Shape3D(Tiles);
-		List<(int, int)> possibleLocations = [];
-
-		for (int x = 0; x < width; x++)
-		{
-			for (int y = 0; y < height; y++)
-			{
-				if (Tiles[x, y].terrain.terrainType == type && GetBuildingAt(x, y) == null) { possibleLocations.Add((x, y)); }
-			}
-		}
-
-		return possibleLocations[RND.Next(0, possibleLocations.Count)];
+		return Buildings.FirstOrDefault(building => building.coords == (x, y));
 	}
 
 	public int GetTileScale()
@@ -113,29 +109,6 @@ public partial class MapModel
 
 	public HashSet<Terrain.TerrainType> GetTerrainTypes()
 	{
-		var terrainTypes = new HashSet<Terrain.TerrainType>();
-		var (width, height) = TerrainGenerator.Shape3D(Tiles);
-
-		for (int x = 0; x < width; x++)
-		{
-			for (int y = 0; y < height; y++)
-			{
-				_ = terrainTypes.Add(Tiles[x, y].terrain.terrainType);
-			}
-		}
-
-		return terrainTypes;
-	}
-
-	public void NextTurn()
-	{
-		parent.BuildingResourcesTick();
-		//        foreach (var tile in Tiles)
-		//        {
-		//            if (tile.internalMap != null)
-		//            {
-		//                tile.internalMap.NextTurn();
-		//            }
-		//        }
+		return Tiles.Cast<TileModel>().Select(tile => tile.terrain.terrainType).ToHashSet();
 	}
 }

@@ -16,7 +16,7 @@ public partial class BuildingButton : Button
 
 	public void _OnBuildingButtonPressed()
 	{
-		sidebar.SetSelectedBuilding(building);
+		sidebar.SetSelectedBuilding(ButtonPressed ? building : null);
 	}
 
 	public void SetBuilding(BuildingTemplate building)

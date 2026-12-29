@@ -35,28 +35,28 @@ public partial class Terrain(Terrain.TerrainType type, Dictionary<PropKey, strin
                 return "star_clusters/dense_stars";
             case TerrainType.GalaxyCluster:
             case TerrainType.StellarBubble:
-                return "star_clusters/stars" + (props.TryGetValue(PropKey.SpecialStar, out string stellarBubbleSpecialStar) ? "_" + stellarBubbleSpecialStar.ToLower() : "");
+                return "star_clusters/stars" + (props.TryGetValue(PropKey.SpecialStar, out string stellarBubbleSpecialStar) ? "_" + stellarBubbleSpecialStar.ToLowerInvariant() : "");
             case TerrainType.GalaxyGroup:
             case TerrainType.StellarCloud:
-                return "star_clusters/stars_sparse" + (props.TryGetValue(PropKey.SpecialStar, out string stellarCloudSpecialStar) ? "_" + stellarCloudSpecialStar.ToLower() : "");
+                return "star_clusters/stars_sparse" + (props.TryGetValue(PropKey.SpecialStar, out string stellarCloudSpecialStar) ? "_" + stellarCloudSpecialStar.ToLowerInvariant() : "");
             case TerrainType.Galaxy:
-                return "galaxies/" + props[PropKey.GalaxyType].ToLower();
+                return "galaxies/" + props[PropKey.GalaxyType].ToLowerInvariant();
             case TerrainType.DwarfGalaxy:
                 return "galaxies/dwarf_galaxy";
             case TerrainType.GalacticCore:
                 return "core_stars";
             case TerrainType.HillsCloud:
             case TerrainType.ScatteredDisk:
-                return "stars/kuiper_" + props[PropKey.SpectralClass].ToLower();
+                return "stars/kuiper_" + props[PropKey.SpectralClass].ToLowerInvariant();
             case TerrainType.OortCloudBodies:
             case TerrainType.HillsCloudBodies:
             case TerrainType.KuiperBeltBodies:
             case TerrainType.ScatteredDiskBodies:
                 return "kuiper";
             case TerrainType.SolarSystem:
-                return "stars/" + props[PropKey.SpectralClass].ToLower();
+                return "stars/" + props[PropKey.SpectralClass].ToLowerInvariant();
             case TerrainType.OuterSolarSystem:
-                return "stars/" + props[PropKey.SpectralClass].ToLower() + "_noletter";
+                return "stars/" + props[PropKey.SpectralClass].ToLowerInvariant() + "_noletter";
             case TerrainType.FarfarfarSystemBody:
             case TerrainType.FarfarSystemBody:
             case TerrainType.FarSystemBody:
@@ -68,7 +68,7 @@ public partial class Terrain(Terrain.TerrainType type, Dictionary<PropKey, strin
             case TerrainType.TerrestrialPlanet:
             case TerrainType.GasGiant:
             case TerrainType.LunarBody:
-                var planetFileName = "planets/" + props[PropKey.PlanetType].ToLower();
+                var planetFileName = "planets/" + props[PropKey.PlanetType].ToLowerInvariant();
 
                 switch (Enum.Parse(typeof(SolarSystemGenerator.Hydrosphere), props[PropKey.PlanetHydrosphereType]))
                 {
@@ -84,7 +84,7 @@ public partial class Terrain(Terrain.TerrainType type, Dictionary<PropKey, strin
                 return "asteroid";
             case TerrainType.InnerSolarSystem:
             case TerrainType.Star:
-                return "stars/star_" + props[PropKey.SpectralClass].ToLower();
+                return "stars/star_" + props[PropKey.SpectralClass].ToLowerInvariant();
             case TerrainType.StellarTerrain:
                 return "stars/starstuff";
             case TerrainType.WhiteDwarfTerrain:
@@ -116,7 +116,7 @@ public partial class Terrain(Terrain.TerrainType type, Dictionary<PropKey, strin
             case TerrainType.Insect:
             case TerrainType.Eukaryote:
             case TerrainType.Prokaryote:
-                return "life/" + terrainType.ToString().ToLower();
+                return "life/" + terrainType.ToString().ToLowerInvariant();
             case TerrainType.Skin:
                 return "biology/skin";
             case TerrainType.Tissue:
@@ -124,7 +124,7 @@ public partial class Terrain(Terrain.TerrainType type, Dictionary<PropKey, strin
             case TerrainType.Cell:
                 return "biology/cell";
             case TerrainType.Mineral:
-                return "minerals/" + props[PropKey.Mineral].ToLower();
+                return "minerals/" + props[PropKey.Mineral].ToLowerInvariant();
             case TerrainType.Cytoplasm:
                 return "biomolecules/cytoplasm";
             case TerrainType.Vacuole:
@@ -142,7 +142,7 @@ public partial class Terrain(Terrain.TerrainType type, Dictionary<PropKey, strin
             case TerrainType.Nucleolus:
                 return "biomolecules/nucleolus";
             case TerrainType.LinkerDNA:
-                return "biomolecules/dna_" + (int.Parse(props[PropKey.Rotation]) % 2).ToString().ToLower();
+                return "biomolecules/dna_" + (int.Parse(props[PropKey.Rotation]) % 2);
             case TerrainType.Nucleosome:
                 return "biomolecules/nucleosome";
             case TerrainType.Nucleoplasm:
@@ -154,19 +154,20 @@ public partial class Terrain(Terrain.TerrainType type, Dictionary<PropKey, strin
             case TerrainType.Euchromatin:
                 return "biomolecules/chromatin_chain";
             case TerrainType.Nucleotide:
-                return "biomolecules/nucleotides/" + props[PropKey.Nucleobase].ToLower() + "_" + props[PropKey.NucleicBackbone].ToLower() + props[PropKey.Rotation].ToLower();
+                return "biomolecules/nucleotides/" + props[PropKey.Nucleobase].ToLowerInvariant() + "_" + props[PropKey.NucleicBackbone].ToLowerInvariant() + props[PropKey.Rotation];
             case TerrainType.NucleotideBlank:
-                return "biomolecules/nucleotides/" + props[PropKey.NucleicBackbone].ToLower() + "_blank" + props[PropKey.Rotation].ToLower();
+                return "biomolecules/nucleotides/" + props[PropKey.NucleicBackbone].ToLowerInvariant() + "_blank" + props[PropKey.Rotation];
             case TerrainType.NucleotideTurnInner:
-                return "biomolecules/nucleotides/" + props[PropKey.NucleicBackbone].ToLower() + "_turn_inner" + props[PropKey.Rotation].ToLower();
+                return "biomolecules/nucleotides/" + props[PropKey.NucleicBackbone].ToLowerInvariant() + "_turn_inner" + props[PropKey.Rotation];
             case TerrainType.NucleotideTurnOuter:
-                return "biomolecules/nucleotides/" + props[PropKey.NucleicBackbone].ToLower() + "_turn_outer" + props[PropKey.Rotation].ToLower();
+                return "biomolecules/nucleotides/" + props[PropKey.NucleicBackbone].ToLowerInvariant() + "_turn_outer" + props[PropKey.Rotation];
             case TerrainType.IntermolecularFluid:
                 return "biomolecules/intermolecular_fluid";
             case TerrainType.ElectronDegenerateMatter:
                 return "stars/starstuff_d";
             case TerrainType.Atom:
-                return "atom/" + props[PropKey.AtomElement].ToLower();
+                if (props[PropKey.AtomElement] is "Lithium" or "Beryllium" or "Boron" or "Argon") { return "atom/atom"; }
+                return "atom/" + props[PropKey.AtomElement].ToLowerInvariant();
             case TerrainType.ElectronCloud:
                 return "atom/electron_cloud";
             case TerrainType.FreeElectron:
@@ -182,9 +183,9 @@ public partial class Terrain(Terrain.TerrainType type, Dictionary<PropKey, strin
             case TerrainType.GluonSea:
                 return "atom/quark_gluon_sea";
             case TerrainType.ValenceQuark:
-                return "atom/valence_quark_" + props[PropKey.QuarkColour].ToLower() + "_" + props[PropKey.QuarkFlavour].ToLower();
+                return "atom/valence_quark_" + props[PropKey.QuarkColour].ToLowerInvariant() + "_" + props[PropKey.QuarkFlavour].ToLowerInvariant();
             case TerrainType.Quark:
-                return "atom/quark_" + props[PropKey.QuarkColour].ToLower() + "_" + props[PropKey.QuarkFlavour].ToLower();
+                return "atom/quark_" + props[PropKey.QuarkColour].ToLowerInvariant() + "_" + props[PropKey.QuarkFlavour].ToLowerInvariant();
             default:
                 return null;
         }

@@ -26,18 +26,24 @@ class TerrainGenRule
         var (centerX, centerY) = center;
         List<(int, int)> possibleLocations = [];
 
-        for (int x = Math.Max(centerX - radius - 1, 0); x < Math.Min(centerX + radius + 1, width); x++)
+        // Search the requested ring and then the nearest available outer ring.
+        // A full map (or an orbit beyond its edge) has no such ring.
+        double nearestRing = double.PositiveInfinity;
+        for (int x = 0; x < width; x++)
         {
-            for (int y = Math.Max(centerY - radius - 1, 0); y < Math.Min(centerY + radius + 1, height); y++)
+            for (int y = 0; y < height; y++)
             {
-                var distance = Math.Pow((float)x - centerX, 2) + Math.Pow((float)y - centerY, 2);
-                if (distance <= Math.Pow(radius, 2) && distance > Math.Pow(radius - 1, 2))
+                if (tiles[x, y] != null && mask.Contains(tiles[x, y].terrain.terrainType)) { continue; }
+                double dx = x - centerX;
+                double dy = y - centerY;
+                var ring = Math.Ceiling(Math.Sqrt(dx * dx + dy * dy));
+                if (ring < radius || ring > nearestRing) { continue; }
+                if (ring < nearestRing)
                 {
-                    if (tiles[x, y] == null || !mask.Contains(tiles[x, y].terrain.terrainType))
-                    {
-                        possibleLocations.Add((x, y));
-                    }
+                    nearestRing = ring;
+                    possibleLocations.Clear();
                 }
+                possibleLocations.Add((x, y));
             }
         }
 
@@ -46,7 +52,6 @@ class TerrainGenRule
             var (newX, newY) = possibleLocations[RND.Next(0, possibleLocations.Count)];
             tiles[newX, newY] = RandomTileFromRule(parent, rules);
         }
-        else { AddAtDistance(parent, tiles, rules, center, radius + 1, mask); }
     }
 
     static public void AddOneRandomly(TileModel parent, TileModel[,] tiles, TerrainRule[] rules, List<Terrain.TerrainType> mask)
@@ -65,6 +70,7 @@ class TerrainGenRule
             }
         }
 
+        if (possibleLocations.Count == 0) { return; }
         var (newX, newY) = possibleLocations[RND.Next(0, possibleLocations.Count)];
         tiles[newX, newY] = RandomTileFromRule(parent, rules);
     }
@@ -82,7 +88,7 @@ class TerrainGenRule
         }
     }
 
-    static public void AddCircle(TileModel parent, TileModel[,] tiles, TerrainRule[] rules, (int, int) center, int radius, bool filled, (int, int)? mask = null)
+    static public void AddCircle(TileModel parent, TileModel[,] tiles, TerrainRule[] rules, (int, int) center, int radius, bool filled, (int, int)? mask = null, bool preserveZoomable = false)
     {
         var (width, height) = Shape3D(tiles);
         var (centerX, centerY) = center;
@@ -94,7 +100,7 @@ class TerrainGenRule
                 var distance = Math.Pow((float)x - centerX, 2) + Math.Pow((float)y - centerY, 2);
                 if (distance <= Math.Pow(radius, 2) && (filled || (distance > Math.Pow(radius - 1, 2))))
                 {
-                    if (!mask.HasValue || mask.Value != (x, y))
+                    if (mask != (x, y) && (!preserveZoomable || tiles[x, y]?.zoomable != true))
                     {
                         tiles[x, y] = RandomTileFromRule(parent, rules);
                     }
@@ -171,7 +177,7 @@ class TerrainGenRule
                 Structure thing = RandomStructureFromRule(parent, rules, chanceNone);
                 if (thing != null)
                 {
-                    tiles = thing.AttemptPlace(parent, tiles, x - RND.Next(-thing.rules.GetLength(0), 0), y - RND.Next(-thing.rules.GetLength(1), 0));
+                    tiles = thing.AttemptPlace(parent, tiles, x - RND.Next(-thing.rules.GetLength(1), 0), y - RND.Next(-thing.rules.GetLength(0), 0));
                 }
             }
         }
@@ -195,19 +201,20 @@ class TerrainGenRule
         var (width, height) = Shape3D(tiles);
         tiles = new TileModel[width, height];
 
-        int tileLength = rules[0].structure.rules.GetLength(0);
-        int tileHeight = rules[0].structure.rules.GetLength(1);
-        int tileStartX = -RND.Next(0, tileLength);
+        // Structure rules are stored by row, column. Maps are indexed by x, y.
+        int tileWidth = rules[0].structure.rules.GetLength(1);
+        int tileHeight = rules[0].structure.rules.GetLength(0);
+        int tileStartX = -RND.Next(0, tileWidth);
         int tileStartY = -RND.Next(0, tileHeight);
 
-        for (int y = tileStartX; y < width + tileLength; y += tileLength)
+        for (int y = tileStartY; y < height; y += tileHeight)
         {
-            for (int x = tileStartY; x < height + tileHeight; x += tileHeight)
+            for (int x = tileStartX; x < width; x += tileWidth)
             {
                 Structure thing = RandomStructureFromRule(parent, rules, 0);
                 if (thing != null)
                 {
-                    if (thing.rules.GetLength(0) != tileLength || thing.rules.GetLength(1) != tileHeight)
+                    if (thing.rules.GetLength(1) != tileWidth || thing.rules.GetLength(0) != tileHeight)
                     {
                         throw new ArgumentException("Rules must be the same dimensions");
                     }
